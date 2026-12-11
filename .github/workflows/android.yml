@@ -1,0 +1,49 @@
+name: Crear APK de Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Preparar web
+        run: |
+          mkdir -p www
+          cp index.html manifest.json icon-192.png icon-512.png www/
+      - name: Instalar Capacitor
+        run: npm install
+      - name: Crear proyecto Android
+        run: |
+          npx cap add android
+          npx capacitor-assets generate --android --iconBackgroundColor '#121015' --splashBackgroundColor '#121015' || true
+          D=android/app/src/main/java/cl/onda/musica
+          mkdir -p $D
+          cp native/*.java $D/
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\n    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n\n    <application#' $M
+          npx cap sync android
+      - name: Compilar APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../Onda.apk
+      - name: Publicar descarga
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: Onda para Android (versión ${{ github.run_number }})
+          body: Descarga Onda.apk desde el celular y ábrelo para instalarlo.
+          files: Onda.apk
+          make_latest: true

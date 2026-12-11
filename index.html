@@ -446,7 +446,7 @@ function render(keep){
   if(tab==='home'){
     const hr=new Date().getHours();$('#title').textContent=hr<6?'Buenas noches':hr<13?'Buenos días':hr<20?'Buenas tardes':'Buenas noches';
     if(!tracks.length){h=`<div class="hero">${discSVG}<div style="display:grid;gap:14px"><h2>Tu música, sin un solo anuncio</h2>
-      <p>Añade las canciones o videos musicales que ya tienes descargados en el celular (por ejemplo de Snaptube), o explora música gratis y radios en vivo de internet. Todo sin un solo anuncio.</p>
+      <p>${NATIVE?'Dale permiso a Onda para ver tu música y videos, y aparecerán aquí solos. También puedes':'Añade'} las canciones o videos musicales que ya tienes descargados en el celular (por ejemplo de Snaptube), o explora música gratis y radios en vivo de internet. Todo sin un solo anuncio.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pill" data-add="1">${ic('plus')}Añadir mis canciones</button><button class="pill ghost" data-gotab="net">${ic('globe')}Escuchar de internet</button></div>
       <p class="small">Consejo: al tocar Añadir, busca la carpeta donde están tus descargas (Snaptube suele usar la carpeta «snaptube/download») y mantén presionado para elegir varias de una vez.</p></div></div>`}
     else{
@@ -540,6 +540,23 @@ async function saveOffline(t){
     const ok=await dbPut(nt);tracks.push(nt);toast(ok?'Guardada: ya la puedes escuchar sin internet':'Guardada solo hasta que cierres la app');render(true)
   }catch(e){toast('Esta canción no se puede descargar')}}
 
+
+/* ---------- app de Android: encuentra sola la música y los videos del teléfono ---------- */
+const CAP=window.Capacitor,NATIVE=!!(CAP&&CAP.isNativePlatform&&CAP.isNativePlatform());
+let hidden=new Set(LS.get('hidden',[]));
+const SKIP=/\/(DCIM|Pictures|Screenshots|Screen ?record|WhatsApp|Telegram|Android\/data|Ringtones|Notifications|Alarms|Recordings?|Call)/i;
+async function scanPhone(manual){
+  if(!NATIVE)return;const P=CAP.Plugins&&CAP.Plugins.MediaScan;if(!P)return;
+  try{const {items}=await P.scan();const keep=tracks.filter(t=>!t.native);const seen=new Set(keep.map(t=>t.blob&&(t.blob.name+'|'+t.blob.size)));const add=[];
+    for(const x of items||[]){if(SKIP.test(x.path)||hidden.has('n'+x.id)||seen.has(x.name+'|'+x.size))continue;
+      let title=x.title||x.name||'',artist=x.artist&&!/unknown/i.test(x.artist)?x.artist:'';const base=(x.name||title).replace(/\.[^.]+$/,'').replace(/_/g,' ');
+      if(!artist){const m=base.split(' - ');if(m.length>1){artist=m[0].trim();title=m.slice(1).join(' - ')}else title=title||base}
+      add.push({id:'n'+x.id,native:true,video:!!x.video,url:CAP.convertFileSrc('file://'+x.path),title:cleanTitle(title)||title,artist:artist||(x.video?'Videos musicales':'Artista desconocido'),
+        album:x.album&&!/^(download|music|0|snaptube)/i.test(x.album)?x.album:(x.video?'Videos musicales':'Sin álbum'),track:0,dur:x.dur||0,added:x.added||0,cover:null})}
+    const before=tracks.filter(t=>t.native).length;tracks=keep.concat(add);
+    if(manual)toast(`${add.length} canciones y videos encontrados`);else if(add.length>before&&before)toast(`${add.length-before} descargas nuevas`);
+    render(true)}catch(e){if(manual||String(e).includes('permiso'))toast('Dale permiso a Onda para ver tu música y videos (Ajustes → Apps → Onda → Permisos)')}}
+
 /* ---------- sheets ---------- */
 let sheetLock=false;
 function openSheet(html,lock){$('#sheetBox').innerHTML=html;$('#scrim').classList.add('open');sheetLock=!!lock}
@@ -555,7 +572,7 @@ function trackSheet(id){const t=byId(id);if(!t)return;const inPl=stack.length&&s
   ${t.src==='audius'?`<button class="opt" data-a="save">${ic('dl')}Guardar en el celular (sin conexión)</button>`:''}
   ${t.src?'':`<button class="opt" data-a="album">${ic('album')}Ir al álbum</button>
   <button class="opt" data-a="artist">${ic('user')}Ir al artista</button>
-  <button class="opt danger" data-a="del">${ic('trash')}Borrar de la app</button>`}</div>`);
+  <button class="opt danger" data-a="del">${ic('trash')}Quitar de la app</button>`}</div>`);
   $('#sheetBox').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
     if(a==='like'){closeSheet();toggleLike(id)}
     else if(a==='addpl')plPicker(id);
@@ -564,7 +581,7 @@ function trackSheet(id){const t=byId(id);if(!t)return;const inPl=stack.length&&s
     else if(a==='album'){closeSheet();closeFull();go('album',t.album+'\u0001'+(t.album==='Sin álbum'?'':t.artist))}
     else if(a==='artist'){closeSheet();closeFull();go('artist',t.artist)}
     else if(a==='save'){closeSheet();saveOffline(t)}
-    else if(a==='del')confirmDlg(`¿Borrar «${t.title}» de la app?`,'El archivo original de tu teléfono no se toca.','Borrar',()=>removeTrack(id))}}
+    else if(a==='del')confirmDlg(`¿Quitar «${t.title}» de la app?`,'El archivo de tu teléfono no se borra.','Quitar',()=>removeTrack(id))}}
 function plPicker(id){openSheet(`<div class="sheet"><div class="sh"><b>Añadir a una lista</b></div><button class="opt" data-p="new">${ic('plus')}Nueva lista</button>${playlists.map(p=>`<button class="opt" data-p="${p.id}">${ic('list')}${esc(p.name)}</button>`).join('')}</div>`);
   $('#sheetBox').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;if(b.dataset.p==='new')return newPl(id);
     const p=playlists.find(p=>p.id===b.dataset.p);if(!p.ids.includes(id))p.ids.push(id);LS.set('playlists',playlists);closeSheet();toast('Añadida a '+p.name);render(true)}}
@@ -579,6 +596,7 @@ function confirmDlg(title,body,ok,fn){openSheet(`<div class="dlg"><h3>${esc(titl
 function removeTrack(id){
   if(cur()&&cur().id===id){au.pause();au.removeAttribute('src')}
   const ci=cur()?.id;queue=queue.filter(x=>x!==id);qi=Math.max(0,queue.indexOf(ci));if(!queue.length)qi=-1;
+  if(byId(id)?.native){hidden.add(id);LS.set('hidden',[...hidden])}
   tracks=tracks.filter(t=>t.id!==id);dbDel(id);liked.delete(id);LS.set('liked',[...liked]);
   for(const p of playlists)p.ids=p.ids.filter(x=>x!==id);LS.set('playlists',playlists);
   const u=urls[id];if(u){u.audio&&URL.revokeObjectURL(u.audio);u.cover&&URL.revokeObjectURL(u.cover);delete urls[id]}
@@ -632,9 +650,10 @@ $('#backBtn').onclick=()=>{stack.pop();render()};
 $('#addBtn').onclick=addSheet;
 for(const id of ['#fileIn','#dirIn'])$(id).addEventListener('change',e=>{const f=e.target.files;if(f&&f.length)importFiles(f);e.target.value=''});
 function addSheet(){openSheet(`<div class="sheet"><div class="sh"><div><b>Añadir música</b><br><small>Canciones o videos que tengas en el celular</small></div></div>
+  ${NATIVE?`<button class="opt" data-k="scan">${ic('search')}<span>Buscar de nuevo en el teléfono<br><small class="mut">Tus descargas aparecen solas al abrir la app</small></span></button>`:''}
   <button class="opt" data-k="dir">${ic('lib')}<span>Elegir una carpeta completa<br><small class="mut">Por ejemplo la carpeta de Snaptube</small></span></button>
   <button class="opt" data-k="files">${ic('plus')}<span>Elegir archivos sueltos<br><small class="mut">Usa «Archivos» o «Administrador de archivos», no «Recientes»</small></span></button></div>`);
-  $('#sheetBox').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;closeSheet();$(b.dataset.k==='dir'?'#dirIn':'#fileIn').click()}}
+  $('#sheetBox').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;closeSheet();if(b.dataset.k==='scan'){hidden.clear();LS.set('hidden',[]);return scanPhone(true)}$(b.dataset.k==='dir'?'#dirIn':'#fileIn').click()}}
 $('#miniPP').onclick=toggle;$('#ppBtn').onclick=toggle;$('#nextBtn').onclick=()=>next();$('#prevBtn').onclick=prev;
 $('#miniOpen').onclick=()=>{openFull();syncVid(true)};$('#vidBtn').onclick=()=>{vmode=!vmode;syncVid(true)};$('#miniCv')&&0;$('#fullClose').onclick=closeFull;
 $('#miniLike').onclick=()=>toggleLike(cur()?.id);$('#fullLike').onclick=()=>toggleLike(cur()?.id);
@@ -650,9 +669,10 @@ addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e
 let sy=null;$('#full').addEventListener('touchstart',e=>{if(e.target.closest('input'))return;sy=e.touches[0].clientY},{passive:true});
 $('#full').addEventListener('touchend',e=>{if(sy!==null&&e.changedTouches[0].clientY-sy>110)closeFull();sy=null},{passive:true});
 
-if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+if(!NATIVE&&'serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}
 (async()=>{render();db=await openDB();const all=await dbAll();tracks=all.filter(t=>t&&t.blob);
-  playlists.forEach(p=>p.ids=p.ids.filter(byId));render()})();
+  await scanPhone();playlists.forEach(p=>p.ids=p.ids.filter(id=>byId(id)||/^[arn]/.test(id)));render();
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')scanPhone()})})();
 }
 </script>
 </body>
