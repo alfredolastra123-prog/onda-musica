@@ -272,7 +272,7 @@ function coverURL(t){if(t&&t.art)return t.art;if(!t||!t.cover)return null;const 
 function audioURL(t){if(t.url)return t.url;const u=urls[t.id]||(urls[t.id]={});if(!u.audio)u.audio=URL.createObjectURL(t.blob);return u.audio}
 function hue(s){let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))%360;return h}
 function cvHTML(t,label,extra=''){
-  const u=t&&coverURL(t);if(u)return `<div class="cv" ${extra}><img src="${u}" alt="" loading="lazy"></div>`;
+  const u=t&&coverURL(t);if(u)return `<div class="cv" ${extra}><img src="${u}" alt="" loading="lazy" onerror="this.remove()"></div>`;
   const k=label||(t?t.album||t.title:'?');const h=hue(k);
   return `<div class="cv" ${extra} style="background:linear-gradient(135deg,hsl(${h} 55% 42%),hsl(${(h+50)%360} 60% 22%))">${esc((k||'?').trim().charAt(0).toUpperCase())}</div>`}
 function groupCover(ids){return ids.map(byId).find(t=>t&&t.cover)||byId(ids[0])}
@@ -335,7 +335,7 @@ async function importFiles(list){
     if(tx)tx.textContent=`${n} de ${files.length}: ${t.title}`;if(br)br.style.width=(n/files.length*100)+'%';
   }
   closeSheet();
-  toast(fails?`${n} canciones añadidas (este navegador no las guardará al cerrar)`:`${n} canciones añadidas`);
+  toast(fails?`${n} canciones añadidas (este navegador no las guardará al cerrar)`:n===1?'1 canción añadida':`${n} canciones añadidas`);
   render();
 }
 
